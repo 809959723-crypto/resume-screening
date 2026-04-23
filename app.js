@@ -236,47 +236,72 @@ function togglePrefsPanel() {
     panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
 }
 
-// Auto-balancing weight update
+// Auto-balancing weight update - all dimensions change together
 function updateWeight(changedType, newValue) {
     newValue = parseInt(newValue);
     const changedKey = weightKeyMap[changedType];
     const oldValue = weights[changedKey];
-    const delta = newValue - oldValue;
     
-    if (delta === 0) return;
+    if (newValue === oldValue) return;
     
-    // Get other weight keys
-    const otherKeys = Object.keys(weights).filter(k => k !== changedKey);
-    const otherTotal = otherKeys.reduce((sum, k) => sum + weights[k], 0);
-    
-    // Calculate new values for other dimensions
-    if (otherTotal > 0) {
-        // Distribute the delta proportionally among other dimensions
-        otherKeys.forEach(key => {
-            const currentWeight = weights[key];
-            const newWeight = Math.round(currentWeight - (delta * currentWeight / otherTotal));
-            weights[key] = Math.max(0, Math.min(50, newWeight));
-        });
-    } else {
-        // If all other weights are 0, distribute evenly
-        const evenShare = Math.round((100 - newValue) / otherKeys.length);
-        otherKeys.forEach(key => {
-            weights[key] = evenShare;
-        });
-    }
-    
-    // Set the changed dimension
     weights[changedKey] = newValue;
     
-    // Ensure total is exactly 100 (adjust rounding errors)
-    const total = Object.values(weights).reduce((a, b) => a + b, 0);
-    if (total !== 100 && otherKeys.length > 0) {
-        // Find the largest other weight and adjust it
-        const maxKey = otherKeys.reduce((a, b) => weights[a] > weights[b] ? a : b);
-        weights[maxKey] += (100 - total);
-    }
+    const otherKeys = Object.keys(weights).filter(k => k !== changedKey);
+    const remaining = 100 - newValue;
+    const currentOtherTotal = otherKeys.reduce((sum, k) => sum + weights[k], 0);
     
-    // Update UI
+    if (currentOtherTotal > 0 && currentOtherTotal !== remaining) {
+        // Scale all other dimensions proportionally to fit remaining total
+        const scale = remaining / currentOtherTotal;
+        const newValues = {};
+        
+        otherKeys.forEach(key => {
+            let newVal = weights[key] * scale;
+            newValues[key] = Math.round(newVal);
+        });
+        
+        // Ensure minimum of 0
+        otherKeys.forEach(key => {
+            newValues[key] = Math.max(0, newValues[key]);
+        });
+        
+        // Fix rounding errors: distribute diff across all dimensions
+        let totalAssigned = otherKeys.reduce((sum, k) => sum + newValues[k], 0);
+        let diff = remaining - totalAssigned;
+        
+        if (diff !== 0) {
+            // Sort by current weight descending for adjustments
+            const sortedKeys = [...otherKeys].sort((a, b) => newValues[b] - newValues[a]);
+            let attempts = 0;
+            while (diff !== 0 && attempts < 50) {
+                for (const key of sortedKeys) {
+                    if (diff === 0) break;
+                    if (diff > 0 && newValues[key] < 100) {
+                        newValues[key]++;
+                        diff--;
+                    } else if (diff < 0 && newValues[key] > 0) {
+                        newValues[key]--;
+                        diff++;
+                    }
+                }
+                attempts++;
+            }
+        }
+        
+        // Apply new values
+        otherKeys.forEach(key => {
+            weights[key] = newValues[key];
+        });
+    } else if (currentOtherTotal === 0) {
+        // All others are 0, distribute remaining evenly
+        const evenShare = Math.floor(remaining / otherKeys.length);
+        let leftover = remaining - evenShare * otherKeys.length;
+        otherKeys.forEach((key, i) => {
+            weights[key] = evenShare + (i < leftover ? 1 : 0);
+        });
+    }
+    // If currentOtherTotal === remaining, no adjustment needed
+    
     updateWeightDisplays();
 }
 
@@ -365,6 +390,16 @@ async function handleResumeFiles(e) {
             }
             if (!parsed) {
                 parsed = parseResume(content);
+            } else {
+                // Add missingFields tracking for AI-parsed results
+                if (!parsed.missingFields) {
+                    parsed.missingFields = {};
+                    if (!parsed.age || parsed.age === 0) parsed.missingFields.age = true;
+                    if (!parsed.gender) parsed.missingFields.gender = true;
+                    if (!parsed.education) parsed.missingFields.education = true;
+                    if (!parsed.yearsOfWork && parsed.yearsOfWork !== 0) parsed.missingFields.yearsOfWork = true;
+                    if (!parsed.skills || parsed.skills.length === 0) parsed.missingFields.skills = true;
+                }
             }
 
             resumes.push({
@@ -457,7 +492,7 @@ ${content.substring(0, 2000)}
   "jobHistory": ["公司数组"]
 }
 
-只返回JSON：`;
+如果某项信息在简历中无法找到，对应字段设为null。只返回JSON：`;
 
     try {
         const response = await fetch(endpoint, {
@@ -469,7 +504,7 @@ ${content.substring(0, 2000)}
             body: JSON.stringify({
                 model: aiConfig.model,
                 messages: [
-                    { role: 'system', content: '你是简历解析助手' },
+                    { role: 'system', content: '你是简历解析助手，精确提取简历信息，找不到的信息设为null' },
                     { role: 'user', content: prompt }
                 ],
                 max_tokens: 500
@@ -494,16 +529,43 @@ ${content.substring(0, 2000)}
 // ===== Resume Parsing (Fallback) =====
 
 function parseResume(content) {
+    const age = extractAge(content);
+    const gender = extractGender(content);
+    const education = extractEducation(content);
+    const school = extractSchool(content);
+    const experience = extractExperience(content);
+    const skills = extractSkills(content);
+    const yearsOfWork = extractYearsOfWork(content);
+    const jobHistory = extractJobHistory(content);
+
+    // Track which fields are missing/inferred from the resume
+    const missingFields = {};
+    if (!content.match(/(\d{2})\s*岁/) && !content.match(/年龄[:：]\s*\d+/) && !content.match(/\d{4}\s*年\s*出生/)) {
+        missingFields.age = true;
+    }
+    if (!content.match(/[男女]/) && !content.match(/gender/i)) {
+        missingFields.gender = true;
+    }
+    if (!content.match(/博士|PhD|硕士|研究生|Master|本科|学士|Bachelor|大专|专科/i)) {
+        missingFields.education = true;
+    }
+    if (!content.match(/[\u4e00-\u9fa5]{2,20}(?:大学|学院)/)) {
+        missingFields.school = true;
+    }
+    if (!content.match(/(\d+)\s*年/)) {
+        missingFields.yearsOfWork = true;
+    }
+    if (skills.length === 0) {
+        missingFields.skills = true;
+    }
+    if (jobHistory.length === 0 || (jobHistory.length === 1 && jobHistory[0] === '某科技公司')) {
+        missingFields.jobHistory = true;
+    }
+
     return {
         name: extractName(content),
-        age: extractAge(content),
-        gender: extractGender(content),
-        education: extractEducation(content),
-        school: extractSchool(content),
-        experience: extractExperience(content),
-        skills: extractSkills(content),
-        yearsOfWork: extractYearsOfWork(content),
-        jobHistory: extractJobHistory(content)
+        age, gender, education, school, experience, skills, yearsOfWork, jobHistory,
+        missingFields
     };
 }
 
@@ -610,6 +672,7 @@ async function startAnalysis() {
 async function analyzeResume(resume) {
     const parsed = resume.parsed;
     const jdKeywords = extractJDKeywords(jdContent);
+    const missingFields = parsed.missingFields || {};
 
     const expScore = calculateExperienceScore(parsed, jdKeywords);
     const skillScore = calculateSkillScore(parsed, jdKeywords);
@@ -625,10 +688,12 @@ async function analyzeResume(resume) {
         preference: prefResult.score
     };
 
-    const weightedResult = calculateWeightedScore(individualScores);
-
+    const weightedResult = calculateWeightedScore(individualScores, missingFields);
     const finalIsVetoed = weightedResult.isVetoed || prefResult.isVetoed;
     const finalVetoReason = weightedResult.vetoReason || prefResult.vetoReason;
+
+    // Generate highlights, weaknesses, risks
+    const analysis = generateAnalysis(parsed, individualScores, missingFields, jdKeywords);
 
     return {
         name: parsed.name,
@@ -644,7 +709,8 @@ async function analyzeResume(resume) {
         },
         isVetoed: finalIsVetoed,
         vetoReason: finalVetoReason,
-        remarks: generateRemarks(individualScores, finalIsVetoed, finalVetoReason),
+        remarks: generateRemarks(individualScores, weightedResult.score, finalIsVetoed, finalVetoReason),
+        analysis: analysis,
         interviewQuestions: generateInterviewQuestions(parsed, jdKeywords)
     };
 }
@@ -700,48 +766,63 @@ function calculatePreferenceScoreWithVeto(parsed) {
     let score = 80;
     let isVetoed = false;
     let vetoReason = null;
+    const missingFields = parsed.missingFields || {};
 
     if (preferences.ageMin || preferences.ageMax) {
-        const outOfRange = (preferences.ageMin && parsed.age < parseInt(preferences.ageMin)) ||
-                          (preferences.ageMax && parsed.age > parseInt(preferences.ageMax));
-        if (outOfRange) {
-            if (prefVetoConfig.age) { isVetoed = true; vetoReason = '年龄不符'; }
-            score -= 20;
+        // If age info is missing, skip the check (don't penalize or veto)
+        if (!missingFields.age) {
+            const outOfRange = (preferences.ageMin && parsed.age < parseInt(preferences.ageMin)) ||
+                              (preferences.ageMax && parsed.age > parseInt(preferences.ageMax));
+            if (outOfRange) {
+                if (prefVetoConfig.age) { isVetoed = true; vetoReason = '年龄不符'; }
+                score -= 20;
+            }
         }
     }
 
     if (preferences.education) {
-        const eduOrder = ['大专', '本科', '硕士', '博士'];
-        if (eduOrder.indexOf(parsed.education) < eduOrder.indexOf(preferences.education)) {
-            if (prefVetoConfig.education) { isVetoed = true; vetoReason = '学历不符'; }
-            score -= 15;
+        // If education info is missing, skip the check
+        if (!missingFields.education) {
+            const eduOrder = ['大专', '本科', '硕士', '博士'];
+            if (eduOrder.indexOf(parsed.education) < eduOrder.indexOf(preferences.education)) {
+                if (prefVetoConfig.education) { isVetoed = true; vetoReason = '学历不符'; }
+                score -= 15;
+            }
         }
     }
 
     if (preferences.experience) {
-        const [min, max] = preferences.experience.split('-').map(x => x.replace('+', ''));
-        const outOfRange = (max && parsed.yearsOfWork > parseInt(max)) || (parsed.yearsOfWork < parseInt(min));
-        if (outOfRange) {
-            if (prefVetoConfig.workYears) { isVetoed = true; vetoReason = '年限不符'; }
-            score -= 10;
+        // If work years info is missing, skip the check
+        if (!missingFields.yearsOfWork) {
+            const [min, max] = preferences.experience.split('-').map(x => x.replace('+', ''));
+            const outOfRange = (max && parsed.yearsOfWork > parseInt(max)) || (parsed.yearsOfWork < parseInt(min));
+            if (outOfRange) {
+                if (prefVetoConfig.workYears) { isVetoed = true; vetoReason = '年限不符'; }
+                score -= 10;
+            }
         }
     }
 
-    if (preferences.gender && parsed.gender !== preferences.gender) {
-        if (prefVetoConfig.gender) { isVetoed = true; vetoReason = '性别不符'; }
-        score -= 30;
+    if (preferences.gender && !missingFields.gender) {
+        // If gender info is missing, skip the check
+        if (parsed.gender !== preferences.gender) {
+            if (prefVetoConfig.gender) { isVetoed = true; vetoReason = '性别不符'; }
+            score -= 30;
+        }
     }
 
     return { score: Math.min(100, Math.max(30, score)), isVetoed, vetoReason };
 }
 
-function calculateWeightedScore(scores) {
+function calculateWeightedScore(scores, missingFields) {
     let totalScore = 0;
     let isVetoed = false;
     let vetoReason = null;
+    missingFields = missingFields || {};
 
     for (const [dim, score] of Object.entries(scores)) {
-        if (vetoConfig[dim] && score < 60) {
+        // Only apply one-vote veto if the dimension's info is NOT missing
+        if (vetoConfig[dim] && score < 60 && !missingFields[dim]) {
             isVetoed = true;
             vetoReason = weightLabels[dim];
         }
@@ -751,14 +832,91 @@ function calculateWeightedScore(scores) {
     return { score: Math.round(totalScore), isVetoed, vetoReason };
 }
 
-function generateRemarks(scores, isVetoed, vetoReason) {
+// Generate highlights, weaknesses, risks analysis
+function generateAnalysis(parsed, scores, missingFields, jdKeywords) {
+    const highlights = [];
+    const weaknesses = [];
+    const risks = [];
+    missingFields = missingFields || {};
+
+    // Highlights
+    if (scores.skills >= 80) {
+        highlights.push(`技能匹配度高(${parsed.skills?.slice(0, 3).join('、') || '多项技能'})`);
+    }
+    if (scores.experience >= 80) {
+        highlights.push(`${parsed.yearsOfWork}年相关经验丰富`);
+    }
+    if (scores.education >= 90) {
+        highlights.push(`${parsed.education}学历，${parsed.school}毕业`);
+    }
+    if (scores.stability >= 80) {
+        highlights.push('工作稳定性良好');
+    }
+    if (parsed.jobHistory && parsed.jobHistory.length >= 3) {
+        highlights.push('跨公司经验丰富，视野广');
+    }
+    if (parsed.skills && parsed.skills.length >= 4) {
+        highlights.push(`技能覆盖面广(${parsed.skills.length}项)`);
+    }
+
+    // Weaknesses
+    if (scores.skills < 60) {
+        weaknesses.push('技能与JD匹配度不足');
+    }
+    if (scores.experience < 60) {
+        weaknesses.push('工作经验偏少');
+    }
+    if (scores.education < 60) {
+        weaknesses.push('学历水平未达理想要求');
+    }
+    if (scores.stability < 60) {
+        weaknesses.push('工作稳定性存疑，跳槽频繁');
+    }
+    if (parsed.jobHistory && parsed.jobHistory.length > 4) {
+        weaknesses.push(`经历${parsed.jobHistory.length}家公司，频繁跳槽`);
+    }
+    if (parsed.yearsOfWork < 2 && parsed.yearsOfWork > 0) {
+        weaknesses.push('工作年限较短');
+    }
+
+    // Risks
+    if (missingFields.age) risks.push('年龄信息缺失，无法评估年龄匹配度');
+    if (missingFields.gender) risks.push('性别信息缺失');
+    if (missingFields.education) risks.push('学历信息缺失，无法验证教育背景');
+    if (missingFields.yearsOfWork) risks.push('工作年限信息缺失，无法评估经验水平');
+    if (missingFields.skills) risks.push('技能信息缺失，无法评估技能匹配度');
+    if (missingFields.jobHistory) risks.push('工作经历信息缺失，无法评估稳定性');
+    if (parsed.jobHistory && parsed.jobHistory.length > 3) {
+        risks.push(`${parsed.jobHistory.length}段工作经历，离职风险较高`);
+    }
+    if (parsed.yearsOfWork > 15) {
+        risks.push('工作年限较长，需关注薪酬期望与岗位匹配度');
+    }
+
+    // Ensure at least one item per category
+    if (highlights.length === 0) {
+        if (scores.total >= 60) highlights.push('整体表现基本达标');
+        else highlights.push('具备基本工作能力');
+    }
+    if (weaknesses.length === 0) {
+        if (scores.total < 80) weaknesses.push('综合评分有提升空间');
+        else weaknesses.push('无明显短板');
+    }
+    if (risks.length === 0) {
+        risks.push('暂无明显风险');
+    }
+
+    return { highlights, weaknesses, risks };
+}
+
+function generateRemarks(scores, totalScore, isVetoed, vetoReason) {
     if (isVetoed) return `【一票否决】${vetoReason}`;
     const remarks = [];
     if (scores.skills >= 85) remarks.push('技能匹配度高');
     if (scores.experience >= 85) remarks.push('经验丰富');
     if (scores.education >= 90) remarks.push('学历优秀');
     if (scores.stability >= 85) remarks.push('工作稳定');
-    if (remarks.length === 0) remarks.push(scores.total >= 70 ? '整体表现良好' : '建议进一步面试');
+    if (remarks.length === 0) remarks.push(totalScore >= 70 ? '整体表现良好' : '建议进一步面试');
     return remarks.join('，');
 }
 
@@ -832,6 +990,16 @@ function renderTopCandidates() {
                 <span class="tag">${c.parsed.gender}</span>
                 <span class="tag">${c.parsed.age}岁</span>
             </div>
+            <div class="candidate-analysis-brief">
+                <div class="analysis-item highlight">
+                    <span class="analysis-icon">✦</span>
+                    <span>${c.analysis.highlights[0]}</span>
+                </div>
+                <div class="analysis-item weakness">
+                    <span class="analysis-icon">△</span>
+                    <span>${c.analysis.weaknesses[0]}</span>
+                </div>
+            </div>
             <div class="candidate-reason">${c.isVetoed ? '不满足一票否决条件' : (i === 0 ? '强烈推荐' : '建议考虑')}</div>
             <div class="candidate-actions">
                 <button class="btn-primary" onclick="showDetail('${c.name}')">查看详情</button>
@@ -850,6 +1018,11 @@ function renderResultsTable() {
         const row = document.createElement('tr');
         const scoreClass = c.scores.total >= 80 ? 'high' : c.scores.total >= 60 ? 'medium' : 'low';
 
+        // Build analysis snippets
+        const highlightSnippet = c.analysis.highlights.slice(0, 2).join('；');
+        const weaknessSnippet = c.analysis.weaknesses[0];
+        const riskSnippet = c.analysis.risks[0];
+
         row.innerHTML = `
             <td>${i + 1}</td>
             <td><strong>${c.name}</strong></td>
@@ -858,7 +1031,22 @@ function renderResultsTable() {
             <td>${c.scores.skills}分</td>
             <td>${c.scores.education}分</td>
             <td>${c.scores.stability}分</td>
-            <td>${c.remarks}</td>
+            <td>
+                <div class="table-analysis">
+                    <div class="analysis-row highlight-row" title="${c.analysis.highlights.join('；')}">
+                        <span class="analysis-label hl">亮点</span>
+                        <span>${highlightSnippet}</span>
+                    </div>
+                    <div class="analysis-row weakness-row" title="${c.analysis.weaknesses.join('；')}">
+                        <span class="analysis-label wk">缺点</span>
+                        <span>${weaknessSnippet}</span>
+                    </div>
+                    <div class="analysis-row risk-row" title="${c.analysis.risks.join('；')}">
+                        <span class="analysis-label rk">风险</span>
+                        <span>${riskSnippet}</span>
+                    </div>
+                </div>
+            </td>
             <td><button class="btn-secondary" onclick="showDetail('${c.name}')">详情</button></td>
         `;
         tbody.appendChild(row);
@@ -904,41 +1092,12 @@ function syncResultPanelValues() {
     document.getElementById('resultGenderPref').value = preferences.gender || '';
 }
 
-// Auto-balancing for result panel weights
+// Auto-balancing for result panel weights - all dimensions change together
 function updateResultWeight(changedType, newValue) {
-    newValue = parseInt(newValue);
-    const changedKey = weightKeyMap[changedType];
-    const oldValue = weights[changedKey];
-    const delta = newValue - oldValue;
+    // Reuse the same algorithm as updateWeight
+    updateWeight(changedType, newValue);
     
-    if (delta === 0) return;
-    
-    const otherKeys = Object.keys(weights).filter(k => k !== changedKey);
-    const otherTotal = otherKeys.reduce((sum, k) => sum + weights[k], 0);
-    
-    if (otherTotal > 0) {
-        otherKeys.forEach(key => {
-            const currentWeight = weights[key];
-            const newWeight = Math.round(currentWeight - (delta * currentWeight / otherTotal));
-            weights[key] = Math.max(0, Math.min(50, newWeight));
-        });
-    } else {
-        const evenShare = Math.round((100 - newValue) / otherKeys.length);
-        otherKeys.forEach(key => {
-            weights[key] = evenShare;
-        });
-    }
-    
-    weights[changedKey] = newValue;
-    
-    // Fix rounding errors
-    const total = Object.values(weights).reduce((a, b) => a + b, 0);
-    if (total !== 100 && otherKeys.length > 0) {
-        const maxKey = otherKeys.reduce((a, b) => weights[a] > weights[b] ? a : b);
-        weights[maxKey] += (100 - total);
-    }
-    
-    // Update displays
+    // Update result panel displays
     const displayMap = { exp: 'Exp', skill: 'Skill', edu: 'Edu', stab: 'Stab', pref: 'Pref' };
     Object.keys(weightKeyMap).forEach(type => {
         const key = weightKeyMap[type];
@@ -998,23 +1157,23 @@ function showDetail(name) {
         <div class="detail-grid">
             <div class="detail-item">
                 <label>年龄</label>
-                <span>${c.parsed.age}岁</span>
+                <span>${c.parsed.age}岁${c.parsed.missingFields?.age ? ' <small class="missing-tag">未提供</small>' : ''}</span>
             </div>
             <div class="detail-item">
                 <label>性别</label>
-                <span>${c.parsed.gender}</span>
+                <span>${c.parsed.gender}${c.parsed.missingFields?.gender ? ' <small class="missing-tag">未提供</small>' : ''}</span>
             </div>
             <div class="detail-item">
                 <label>工作年限</label>
-                <span>${c.parsed.yearsOfWork}年</span>
+                <span>${c.parsed.yearsOfWork}年${c.parsed.missingFields?.yearsOfWork ? ' <small class="missing-tag">未提供</small>' : ''}</span>
             </div>
             <div class="detail-item">
                 <label>学历</label>
-                <span>${c.parsed.education}</span>
+                <span>${c.parsed.education}${c.parsed.missingFields?.education ? ' <small class="missing-tag">未提供</small>' : ''}</span>
             </div>
             <div class="detail-item">
                 <label>毕业院校</label>
-                <span>${c.parsed.school}</span>
+                <span>${c.parsed.school}${c.parsed.missingFields?.school ? ' <small class="missing-tag">未提供</small>' : ''}</span>
             </div>
             <div class="detail-item">
                 <label>综合评分</label>
@@ -1028,6 +1187,40 @@ function showDetail(name) {
             <p>该候选人因 ${c.vetoReason} 被系统自动否决。</p>
         </div>
         ` : ''}
+
+        <!-- Analysis: Highlights / Weaknesses / Risks -->
+        <div class="detail-section">
+            <h4>综合分析</h4>
+            <div class="analysis-cards">
+                <div class="analysis-card highlight-card">
+                    <div class="analysis-card-header">
+                        <span class="analysis-card-icon">✦</span>
+                        <span class="analysis-card-title">亮点</span>
+                    </div>
+                    <ul class="analysis-card-list">
+                        ${c.analysis.highlights.map(h => `<li>${h}</li>`).join('')}
+                    </ul>
+                </div>
+                <div class="analysis-card weakness-card">
+                    <div class="analysis-card-header">
+                        <span class="analysis-card-icon">△</span>
+                        <span class="analysis-card-title">缺点</span>
+                    </div>
+                    <ul class="analysis-card-list">
+                        ${c.analysis.weaknesses.map(w => `<li>${w}</li>`).join('')}
+                    </ul>
+                </div>
+                <div class="analysis-card risk-card">
+                    <div class="analysis-card-header">
+                        <span class="analysis-card-icon">⚠</span>
+                        <span class="analysis-card-title">风险点</span>
+                    </div>
+                    <ul class="analysis-card-list">
+                        ${c.analysis.risks.map(r => `<li>${r}</li>`).join('')}
+                    </ul>
+                </div>
+            </div>
+        </div>
 
         <div class="detail-section">
             <h4>技能特长</h4>
@@ -1085,15 +1278,15 @@ function resetApp() {
 }
 
 function showHelp() {
-    alert('使用说明：\n\n1. 上传职位描述（JD）\n2. 批量上传候选人简历\n3. 配置评估权重和筛选偏好（可选）\n4. 配置AI模型获得更精准解析（可选）\n5. 点击「开始筛选」\n6. 在结果页面可实时调整权重和偏好，无需重新解析简历');
+    alert('使用说明：\n\n1. 上传职位描述（JD）\n2. 批量上传候选人简历\n3. 配置评估权重和筛选偏好（可选）\n4. 配置AI模型获得更精准解析（可选）\n5. 点击「开始筛选」\n6. 在结果页面可实时调整权重和偏好，无需重新解析简历\n\n注意：一票否决仅对简历中明确包含相关信息的维度生效，信息缺失时不会触发否决。');
 }
 
 // ===== Export =====
 
 function exportResults() {
-    let csv = '\uFEFF排名,姓名,综合评分,经验,技能,学历,稳定性,一票否决,备注\n';
+    let csv = '\uFEFF排名,姓名,综合评分,经验,技能,学历,稳定性,一票否决,亮点,缺点,风险点,备注\n';
     analysisResults.forEach((c, i) => {
-        csv += `${i + 1},${c.name},${c.scores.total},${c.scores.experience},${c.scores.skills},${c.scores.education},${c.scores.stability},${c.isVetoed ? '是' : '否'},"${c.remarks}"\n`;
+        csv += `${i + 1},${c.name},${c.scores.total},${c.scores.experience},${c.scores.skills},${c.scores.education},${c.scores.stability},${c.isVetoed ? '是' : '否'},"${c.analysis.highlights.join('；')}","${c.analysis.weaknesses.join('；')}","${c.analysis.risks.join('；')}","${c.remarks}"\n`;
     });
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

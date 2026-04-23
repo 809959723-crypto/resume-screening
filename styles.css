@@ -1461,3 +1461,207 @@ body {
 .hidden {
     display: none !important;
 }
+
+/* Table Analysis Rows */
+.table-analysis {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.analysis-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.analysis-label {
+    flex-shrink: 0;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 3px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.analysis-label.hl {
+    background: rgba(52, 199, 89, 0.1);
+    color: var(--color-success);
+}
+
+.analysis-label.wk {
+    background: rgba(255, 159, 10, 0.1);
+    color: var(--color-warning);
+}
+
+.analysis-label.rk {
+    background: rgba(255, 59, 48, 0.1);
+    color: var(--color-danger);
+}
+
+.analysis-row span:last-child {
+    color: var(--color-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 180px;
+}
+
+/* Candidate Card Analysis Brief */
+.candidate-analysis-brief {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 12px;
+}
+
+.analysis-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.analysis-icon {
+    flex-shrink: 0;
+    font-size: 11px;
+}
+
+.analysis-item.highlight {
+    color: var(--color-success);
+}
+
+.analysis-item.highlight .analysis-icon {
+    color: var(--color-success);
+}
+
+.analysis-item.weakness {
+    color: var(--color-warning);
+}
+
+.analysis-item.weakness .analysis-icon {
+    color: var(--color-warning);
+}
+
+.analysis-item span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Detail Modal Analysis Cards */
+.analysis-cards {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+}
+
+@media (max-width: 640px) {
+    .analysis-cards {
+        grid-template-columns: 1fr;
+    }
+}
+
+.analysis-card {
+    border-radius: var(--radius-sm);
+    padding: 14px;
+    border: 1px solid var(--color-border-light);
+}
+
+.analysis-card-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.analysis-card-icon {
+    font-size: 14px;
+}
+
+.analysis-card-title {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.analysis-card-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.analysis-card-list li {
+    font-size: 13px;
+    line-height: 1.5;
+    padding: 4px 0;
+    padding-left: 14px;
+    position: relative;
+    color: var(--color-text-secondary);
+}
+
+.analysis-card-list li::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 11px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+}
+
+.highlight-card {
+    background: rgba(52, 199, 89, 0.04);
+    border-color: rgba(52, 199, 89, 0.2);
+}
+
+.highlight-card .analysis-card-icon,
+.highlight-card .analysis-card-title {
+    color: var(--color-success);
+}
+
+.highlight-card .analysis-card-list li::before {
+    background: var(--color-success);
+}
+
+.weakness-card {
+    background: rgba(255, 159, 10, 0.04);
+    border-color: rgba(255, 159, 10, 0.2);
+}
+
+.weakness-card .analysis-card-icon,
+.weakness-card .analysis-card-title {
+    color: var(--color-warning);
+}
+
+.weakness-card .analysis-card-list li::before {
+    background: var(--color-warning);
+}
+
+.risk-card {
+    background: rgba(255, 59, 48, 0.04);
+    border-color: rgba(255, 59, 48, 0.2);
+}
+
+.risk-card .analysis-card-icon,
+.risk-card .analysis-card-title {
+    color: var(--color-danger);
+}
+
+.risk-card .analysis-card-list li::before {
+    background: var(--color-danger);
+}
+
+/* Missing field tag */
+.missing-tag {
+    font-size: 10px;
+    color: var(--color-text-tertiary);
+    background: var(--color-bg);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-weight: 400;
+    vertical-align: middle;
+}
