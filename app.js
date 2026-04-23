@@ -5,6 +5,26 @@ let prefVetoConfig = { age: false, education: false, workYears: false, gender: f
 let resumes = [];
 let analysisResults = [];
 
+// AI Configuration
+let aiConfig = {
+    provider: 'deepseek',
+    apiKey: '',
+    model: 'deepseek-chat',
+    secretKey: '', // for Hunyuan
+    enabled: false
+};
+
+// Load AI config from localStorage
+try {
+    const savedAI = localStorage.getItem('hrResumeAIConfig');
+    if (savedAI) {
+        aiConfig = JSON.parse(savedAI);
+        if (aiConfig.apiKey) aiConfig.enabled = true;
+    }
+} catch (e) {
+    console.log('No saved AI config');
+}
+
 // Default Weights
 const defaultWeights = {
     experience: 25,
@@ -12,6 +32,15 @@ const defaultWeights = {
     education: 20,
     stability: 15,
     preference: 10
+};
+
+// Weight key mapping
+const weightKeyMap = {
+    exp: 'experience',
+    skill: 'skills',
+    edu: 'education',
+    stab: 'stability',
+    pref: 'preference'
 };
 
 let weights = { ...defaultWeights };
@@ -34,31 +63,238 @@ const weightLabels = {
 // Initialize PDF.js
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
+// ===== AI Functions =====
+
+function toggleAIPanel() {
+    const panel = document.getElementById('aiPanel');
+    panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+    
+    // Load saved config
+    document.getElementById('aiApiKey').value = aiConfig.apiKey;
+    if (aiConfig.provider === 'hunyuan') {
+        document.getElementById('aiSecretKey').value = aiConfig.secretKey;
+    }
+}
+
+function switchAIProvider(provider) {
+    aiConfig.provider = provider;
+    
+    // Update buttons
+    document.querySelectorAll('.ai-provider-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.provider === provider);
+    });
+    
+    // Update model options
+    const modelSelect = document.getElementById('aiModel');
+    const secretKeyField = document.getElementById('aiSecretKeyField');
+    
+    if (provider === 'deepseek') {
+        modelSelect.innerHTML = `
+            <option value="deepseek-chat">DeepSeek Chat</option>
+            <option value="deepseek-coder">DeepSeek Coder</option>
+        `;
+        secretKeyField.style.display = 'none';
+    } else if (provider === 'openai') {
+        modelSelect.innerHTML = `
+            <option value="gpt-4o-mini">GPT-4o Mini</option>
+            <option value="gpt-4o">GPT-4o</option>
+            <option value="gpt-3.5-turbo">GPT-3.5 Turbo</option>
+        `;
+        secretKeyField.style.display = 'none';
+    } else if (provider === 'hunyuan') {
+        modelSelect.innerHTML = `
+            <option value="hunyuan-lite">混元 Lite</option>
+            <option value="hunyuan-standard">混元 Standard</option>
+            <option value="hunyuan-pro">混元 Pro</option>
+        `;
+        secretKeyField.style.display = 'block';
+    }
+    
+    saveAIConfig();
+}
+
+function saveAIConfig() {
+    aiConfig.apiKey = document.getElementById('aiApiKey').value;
+    aiConfig.model = document.getElementById('aiModel').value;
+    if (aiConfig.provider === 'hunyuan') {
+        aiConfig.secretKey = document.getElementById('aiSecretKey').value;
+    }
+    
+    try {
+        localStorage.setItem('hrResumeAIConfig', JSON.stringify(aiConfig));
+    } catch (e) {
+        console.error('Failed to save AI config');
+    }
+    
+    updateAIStatus();
+}
+
+function updateAIStatus() {
+    const badge = document.getElementById('aiStatusBadge');
+    const summary = document.getElementById('aiSummaryText');
+    
+    if (aiConfig.enabled && aiConfig.apiKey) {
+        badge.textContent = aiConfig.provider;
+        badge.classList.add('active');
+        summary.textContent = `${aiConfig.provider} / ${aiConfig.model}`;
+    } else {
+        badge.textContent = '演示模式';
+        badge.classList.remove('active');
+        summary.textContent = '未配置AI，将使用模拟数据';
+    }
+}
+
+async function testAIConnection() {
+    saveAIConfig();
+    
+    if (!aiConfig.apiKey) {
+        alert('请先输入 API Key');
+        return;
+    }
+    
+    const btn = event.target;
+    btn.textContent = '测试中...';
+    btn.disabled = true;
+    
+    try {
+        let endpoint, headers, body;
+        
+        if (aiConfig.provider === 'hunyuan') {
+            // Hunyuan requires special handling
+            alert('腾讯混元需要通过腾讯云API调用，建议使用云函数中转。\n\n请查看帮助说明获取详细配置方法。');
+            btn.textContent = '测试连接';
+            btn.disabled = false;
+            return;
+        } else if (aiConfig.provider === 'deepseek') {
+            endpoint = 'https://api.deepseek.com/v1/chat/completions';
+        } else {
+            endpoint = 'https://api.openai.com/v1/chat/completions';
+        }
+        
+        headers = {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${aiConfig.apiKey}`
+        };
+        
+        body = JSON.stringify({
+            model: aiConfig.model,
+            messages: [{ role: 'user', content: 'Hello' }],
+            max_tokens: 10
+        });
+        
+        const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: headers,
+            body: body
+        });
+        
+        if (response.ok) {
+            aiConfig.enabled = true;
+            saveAIConfig();
+            alert('连接成功！AI 解析已启用');
+        } else {
+            const error = await response.json();
+            throw new Error(error.error?.message || '连接失败');
+        }
+    } catch (error) {
+        alert('连接失败: ' + error.message);
+    } finally {
+        btn.textContent = '测试连接';
+        btn.disabled = false;
+    }
+}
+
+function showAIHelp() {
+    alert(`AI 配置说明：
+
+【DeepSeek】(推荐国内用户)
+1. 访问 platform.deepseek.com 注册
+2. 获取 API Key (格式: sk-xxx)
+3. 填入下方 API Key 并测试连接
+
+【OpenAI】
+1. 访问 platform.openai.com 注册
+2. 获取 API Key (格式: sk-xxx)
+3. 填入下方 API Key 并测试连接
+
+【腾讯混元】
+需要通过腾讯云API调用，配置较复杂：
+1. 在腾讯云控制台获取 SecretId 和 SecretKey
+2. 建议使用云函数中转
+3. 详细说明请参考项目文档`);
+}
+
 // ===== UI Functions =====
 
 function toggleWeightsPanel() {
     const panel = document.getElementById('weightsPanel');
-    const isVisible = panel.style.display !== 'none';
-    panel.style.display = isVisible ? 'none' : 'block';
+    panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
 }
 
 function togglePrefsPanel() {
     const panel = document.getElementById('prefsPanel');
-    const isVisible = panel.style.display !== 'none';
-    panel.style.display = isVisible ? 'none' : 'block';
+    panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
 }
 
-function updateWeight(type, value) {
-    weights[type] = parseInt(value);
-    document.getElementById(type + 'WeightDisplay').textContent = value + '%';
-    updateTotalWeight();
-}
-
-function updateTotalWeight() {
+// Auto-balancing weight update
+function updateWeight(changedType, newValue) {
+    newValue = parseInt(newValue);
+    const changedKey = weightKeyMap[changedType];
+    const oldValue = weights[changedKey];
+    const delta = newValue - oldValue;
+    
+    if (delta === 0) return;
+    
+    // Get other weight keys
+    const otherKeys = Object.keys(weights).filter(k => k !== changedKey);
+    const otherTotal = otherKeys.reduce((sum, k) => sum + weights[k], 0);
+    
+    // Calculate new values for other dimensions
+    if (otherTotal > 0) {
+        // Distribute the delta proportionally among other dimensions
+        otherKeys.forEach(key => {
+            const currentWeight = weights[key];
+            const newWeight = Math.round(currentWeight - (delta * currentWeight / otherTotal));
+            weights[key] = Math.max(0, Math.min(50, newWeight));
+        });
+    } else {
+        // If all other weights are 0, distribute evenly
+        const evenShare = Math.round((100 - newValue) / otherKeys.length);
+        otherKeys.forEach(key => {
+            weights[key] = evenShare;
+        });
+    }
+    
+    // Set the changed dimension
+    weights[changedKey] = newValue;
+    
+    // Ensure total is exactly 100 (adjust rounding errors)
     const total = Object.values(weights).reduce((a, b) => a + b, 0);
-    const totalEl = document.getElementById('weightsTotal');
-    totalEl.textContent = `总计: ${total}%`;
-    totalEl.classList.toggle('error', total !== 100);
+    if (total !== 100 && otherKeys.length > 0) {
+        // Find the largest other weight and adjust it
+        const maxKey = otherKeys.reduce((a, b) => weights[a] > weights[b] ? a : b);
+        weights[maxKey] += (100 - total);
+    }
+    
+    // Update UI
+    updateWeightDisplays();
+}
+
+function updateWeightDisplays() {
+    // Setup panel
+    document.getElementById('expWeight').value = weights.experience;
+    document.getElementById('expWeightDisplay').textContent = weights.experience + '%';
+    document.getElementById('skillWeight').value = weights.skills;
+    document.getElementById('skillWeightDisplay').textContent = weights.skills + '%';
+    document.getElementById('eduWeight').value = weights.education;
+    document.getElementById('eduWeightDisplay').textContent = weights.education + '%';
+    document.getElementById('stabWeight').value = weights.stability;
+    document.getElementById('stabWeightDisplay').textContent = weights.stability + '%';
+    document.getElementById('prefWeight').value = weights.preference;
+    document.getElementById('prefWeightDisplay').textContent = weights.preference + '%';
+    
+    document.getElementById('weightsTotal').textContent = `总计: 100%`;
+    document.getElementById('weightsTotal').classList.remove('error');
 }
 
 function updateVeto(type, checked) {
@@ -73,14 +309,11 @@ function resetWeights() {
     weights = { ...defaultWeights };
     vetoConfig = { experience: false, skills: false, education: false, stability: false, preference: false };
 
-    ['exp', 'skill', 'edu', 'stab', 'pref'].forEach(type => {
-        const weight = type === 'exp' ? 25 : type === 'skill' ? 30 : type === 'edu' ? 20 : type === 'stab' ? 15 : 10;
-        document.getElementById(type + 'Weight').value = weight;
-        document.getElementById(type + 'WeightDisplay').textContent = weight + '%';
-        document.getElementById(type + 'Veto').checked = false;
+    updateWeightDisplays();
+    
+    ['expVeto', 'skillVeto', 'eduVeto', 'stabVeto', 'prefVeto'].forEach(id => {
+        document.getElementById(id).checked = false;
     });
-
-    updateTotalWeight();
 }
 
 // ===== File Handling =====
@@ -125,7 +358,14 @@ async function handleResumeFiles(e) {
     for (const file of files) {
         try {
             const content = await extractTextFromFile(file);
-            const parsed = parseResume(content);
+            // Try AI parsing if enabled
+            let parsed;
+            if (aiConfig.enabled && aiConfig.provider !== 'hunyuan') {
+                parsed = await parseResumeWithAI(content);
+            }
+            if (!parsed) {
+                parsed = parseResume(content);
+            }
 
             resumes.push({
                 name: file.name,
@@ -191,7 +431,67 @@ function checkCanAnalyze() {
     btn.disabled = !(hasJD && hasResumes);
 }
 
-// ===== Resume Parsing =====
+// ===== AI Resume Parsing =====
+
+async function parseResumeWithAI(content) {
+    if (!aiConfig.enabled || !aiConfig.apiKey) return null;
+    
+    const endpoint = aiConfig.provider === 'deepseek' 
+        ? 'https://api.deepseek.com/v1/chat/completions'
+        : 'https://api.openai.com/v1/chat/completions';
+    
+    const prompt = `请从以下简历中提取关键信息，以JSON格式返回：
+
+简历内容：
+${content.substring(0, 2000)}
+
+返回格式：
+{
+  "name": "姓名",
+  "age": 年龄数字,
+  "gender": "男/女",
+  "education": "学历(博士/硕士/本科/大专)",
+  "school": "毕业院校",
+  "yearsOfWork": 工作年限数字,
+  "skills": ["技能数组"],
+  "jobHistory": ["公司数组"]
+}
+
+只返回JSON：`;
+
+    try {
+        const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${aiConfig.apiKey}`
+            },
+            body: JSON.stringify({
+                model: aiConfig.model,
+                messages: [
+                    { role: 'system', content: '你是简历解析助手' },
+                    { role: 'user', content: prompt }
+                ],
+                max_tokens: 500
+            })
+        });
+        
+        if (!response.ok) return null;
+        
+        const data = await response.json();
+        const text = data.choices[0].message.content;
+        const jsonMatch = text.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+            return JSON.parse(jsonMatch[0]);
+        }
+    } catch (e) {
+        console.error('AI parsing failed:', e);
+    }
+    
+    return null;
+}
+
+// ===== Resume Parsing (Fallback) =====
 
 function parseResume(content) {
     return {
@@ -279,7 +579,6 @@ function generateMockResume(filename) {
 // ===== Analysis =====
 
 async function startAnalysis() {
-    // Get preferences
     preferences = {
         ageMin: document.getElementById('ageMin').value,
         ageMax: document.getElementById('ageMax').value,
@@ -288,10 +587,8 @@ async function startAnalysis() {
         gender: document.getElementById('genderPref').value
     };
 
-    // Show loading
     document.getElementById('loadingOverlay').style.display = 'flex';
 
-    // Analyze each resume
     analysisResults = [];
     for (let i = 0; i < resumes.length; i++) {
         document.getElementById('loadingSubtext').textContent = `${i + 1} / ${resumes.length}`;
@@ -300,16 +597,13 @@ async function startAnalysis() {
         await new Promise(r => setTimeout(r, 200));
     }
 
-    // Sort and render
     sortResults();
     renderResults();
 
-    // Switch view
     document.getElementById('loadingOverlay').style.display = 'none';
     document.getElementById('setupView').style.display = 'none';
     document.getElementById('resultsView').style.display = 'block';
 
-    // Sync result panel values
     syncResultPanelValues();
 }
 
@@ -370,14 +664,14 @@ function calculateExperienceScore(parsed, jdKeywords) {
     if (parsed.yearsOfWork >= 5) score += 15;
     else if (parsed.yearsOfWork >= 3) score += 10;
     else if (parsed.yearsOfWork >= 1) score += 5;
-    if (parsed.jobHistory.length >= 2) score += 10;
+    if (parsed.jobHistory && parsed.jobHistory.length >= 2) score += 10;
     score += Math.floor(Math.random() * 10);
     return Math.min(100, score);
 }
 
 function calculateSkillScore(parsed, jdKeywords) {
     let score = 50;
-    score += Math.min(30, parsed.skills.length * 5);
+    if (parsed.skills) score += Math.min(30, parsed.skills.length * 5);
     const resumeText = JSON.stringify(parsed).toLowerCase();
     const matched = jdKeywords.filter(k => resumeText.includes(k.toLowerCase()));
     score += matched.length * 5;
@@ -389,15 +683,15 @@ function calculateEducationScore(parsed) {
     const eduScores = { '博士': 100, '硕士': 90, '本科': 75, '大专': 60 };
     let score = eduScores[parsed.education] || 70;
     const topSchools = ['清华', '北大', '复旦', '交大', '浙大'];
-    if (topSchools.some(s => parsed.school.includes(s))) score += 10;
+    if (topSchools.some(s => parsed.school && parsed.school.includes(s))) score += 10;
     return Math.min(100, score);
 }
 
 function calculateStabilityScore(parsed) {
     let score = 70;
     if (parsed.yearsOfWork >= 5) score += 15;
-    if (parsed.jobHistory.length <= 2) score += 10;
-    else if (parsed.jobHistory.length > 4) score -= 10;
+    if (parsed.jobHistory && parsed.jobHistory.length <= 2) score += 10;
+    else if (parsed.jobHistory && parsed.jobHistory.length > 4) score -= 10;
     score += Math.floor(Math.random() * 10);
     return Math.min(100, Math.max(40, score));
 }
@@ -481,8 +775,8 @@ function generateInterviewQuestions(parsed, jdKeywords) {
             {
                 category: '技能深挖',
                 questions: [
-                    `请详细介绍你在${parsed.skills[0] || '核心技能'}方面的经验。`,
-                    parsed.skills[1] ? `你如何评价自己的${parsed.skills[1]}水平？` : '你最擅长的技术栈是什么？'
+                    `请详细介绍你在${parsed.skills?.[0] || '核心技能'}方面的经验。`,
+                    parsed.skills?.[1] ? `你如何评价自己的${parsed.skills[1]}水平？` : '你最擅长的技术栈是什么？'
                 ]
             },
             {
@@ -497,7 +791,7 @@ function generateInterviewQuestions(parsed, jdKeywords) {
                 questions: ['你未来3-5年的职业规划是什么？']
             }
         ],
-        keyInsights: `候选人具有${parsed.yearsOfWork}年经验，擅长${parsed.skills.slice(0, 2).join('、')}。建议重点考察实际项目经验。`
+        keyInsights: `候选人具有${parsed.yearsOfWork}年经验，擅长${parsed.skills?.slice(0, 2).join('、') || '多项技能'}。建议重点考察实际项目经验。`
     };
 }
 
@@ -599,59 +893,76 @@ function syncResultPanelValues() {
     document.getElementById('resultStabValue').textContent = weights.stability + '%';
     document.getElementById('resultPrefWeight').value = weights.preference;
     document.getElementById('resultPrefValue').textContent = weights.preference + '%';
+    
+    document.getElementById('resultWeightTotal').textContent = '总计: 100%';
 
     // Sync prefs
-    document.getElementById('resultAgeMin').value = preferences.ageMin;
-    document.getElementById('resultAgeMax').value = preferences.ageMax;
-    document.getElementById('resultEduLevel').value = preferences.education;
-    document.getElementById('resultExpYears').value = preferences.experience;
-    document.getElementById('resultGenderPref').value = preferences.gender;
+    document.getElementById('resultAgeMin').value = preferences.ageMin || '';
+    document.getElementById('resultAgeMax').value = preferences.ageMax || '';
+    document.getElementById('resultEduLevel').value = preferences.education || '';
+    document.getElementById('resultExpYears').value = preferences.experience || '';
+    document.getElementById('resultGenderPref').value = preferences.gender || '';
 }
 
-function updateResultWeight(type, value) {
+// Auto-balancing for result panel weights
+function updateResultWeight(changedType, newValue) {
+    newValue = parseInt(newValue);
+    const changedKey = weightKeyMap[changedType];
+    const oldValue = weights[changedKey];
+    const delta = newValue - oldValue;
+    
+    if (delta === 0) return;
+    
+    const otherKeys = Object.keys(weights).filter(k => k !== changedKey);
+    const otherTotal = otherKeys.reduce((sum, k) => sum + weights[k], 0);
+    
+    if (otherTotal > 0) {
+        otherKeys.forEach(key => {
+            const currentWeight = weights[key];
+            const newWeight = Math.round(currentWeight - (delta * currentWeight / otherTotal));
+            weights[key] = Math.max(0, Math.min(50, newWeight));
+        });
+    } else {
+        const evenShare = Math.round((100 - newValue) / otherKeys.length);
+        otherKeys.forEach(key => {
+            weights[key] = evenShare;
+        });
+    }
+    
+    weights[changedKey] = newValue;
+    
+    // Fix rounding errors
+    const total = Object.values(weights).reduce((a, b) => a + b, 0);
+    if (total !== 100 && otherKeys.length > 0) {
+        const maxKey = otherKeys.reduce((a, b) => weights[a] > weights[b] ? a : b);
+        weights[maxKey] += (100 - total);
+    }
+    
+    // Update displays
     const displayMap = { exp: 'Exp', skill: 'Skill', edu: 'Edu', stab: 'Stab', pref: 'Pref' };
-    document.getElementById(`result${displayMap[type]}Value`).textContent = value + '%';
-    updateResultWeightTotal();
-}
-
-function updateResultWeightTotal() {
-    const total = parseInt(document.getElementById('resultExpWeight').value) +
-                  parseInt(document.getElementById('resultSkillWeight').value) +
-                  parseInt(document.getElementById('resultEduWeight').value) +
-                  parseInt(document.getElementById('resultStabWeight').value) +
-                  parseInt(document.getElementById('resultPrefWeight').value);
-    const el = document.getElementById('resultWeightTotal');
-    el.textContent = `总计: ${total}%`;
-    el.style.color = total !== 100 ? 'var(--color-danger)' : '';
+    Object.keys(weightKeyMap).forEach(type => {
+        const key = weightKeyMap[type];
+        document.getElementById(`result${displayMap[type]}Weight`).value = weights[key];
+        document.getElementById(`result${displayMap[type]}Value`).textContent = weights[key] + '%';
+    });
+    
+    document.getElementById('resultWeightTotal').textContent = '总计: 100%';
 }
 
 async function applyWeightChanges() {
-    // Update weights from result panel
-    weights.experience = parseInt(document.getElementById('resultExpWeight').value);
-    weights.skills = parseInt(document.getElementById('resultSkillWeight').value);
-    weights.education = parseInt(document.getElementById('resultEduWeight').value);
-    weights.stability = parseInt(document.getElementById('resultStabWeight').value);
-    weights.preference = parseInt(document.getElementById('resultPrefWeight').value);
-
-    // Re-analyze without re-parsing
     await reanalyzeAll();
-
-    // Close panel
     document.getElementById('resultsWeightsPanel').style.display = 'none';
+    syncResultPanelValues();
 }
 
 async function applyPrefChanges() {
-    // Update preferences from result panel
     preferences.ageMin = document.getElementById('resultAgeMin').value;
     preferences.ageMax = document.getElementById('resultAgeMax').value;
     preferences.education = document.getElementById('resultEduLevel').value;
     preferences.experience = document.getElementById('resultExpYears').value;
     preferences.gender = document.getElementById('resultGenderPref').value;
 
-    // Re-analyze without re-parsing
     await reanalyzeAll();
-
-    // Close panel
     document.getElementById('resultsPrefsPanel').style.display = 'none';
 }
 
@@ -721,7 +1032,7 @@ function showDetail(name) {
         <div class="detail-section">
             <h4>技能特长</h4>
             <div class="candidate-tags">
-                ${c.parsed.skills.map(s => `<span class="tag">${s}</span>`).join('')}
+                ${(c.parsed.skills || []).map(s => `<span class="tag">${s}</span>`).join('')}
             </div>
         </div>
 
@@ -774,7 +1085,7 @@ function resetApp() {
 }
 
 function showHelp() {
-    alert('使用说明：\n\n1. 上传职位描述（JD）\n2. 批量上传候选人简历\n3. 配置评估权重和筛选偏好（可选）\n4. 点击「开始筛选」\n5. 在结果页面可实时调整权重和偏好，无需重新解析简历');
+    alert('使用说明：\n\n1. 上传职位描述（JD）\n2. 批量上传候选人简历\n3. 配置评估权重和筛选偏好（可选）\n4. 配置AI模型获得更精准解析（可选）\n5. 点击「开始筛选」\n6. 在结果页面可实时调整权重和偏好，无需重新解析简历');
 }
 
 // ===== Export =====
@@ -792,8 +1103,11 @@ function exportResults() {
     link.click();
 }
 
-// ===== Event Listeners =====
+// ===== Init =====
 
 document.getElementById('detailModal').addEventListener('click', function(e) {
     if (e.target === this) closeModal();
 });
+
+// Update AI status on load
+updateAIStatus();

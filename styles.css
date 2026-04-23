@@ -186,6 +186,7 @@ body {
 .card-icon.green { background: var(--color-green); }
 .card-icon.purple { background: var(--color-purple); }
 .card-icon.orange { background: var(--color-orange); }
+.card-icon.cyan { background: #00BCD4; }
 
 .card-title {
     flex: 1;
@@ -505,6 +506,109 @@ body {
 .veto-check input:checked + span {
     background: rgba(255, 59, 48, 0.1);
     color: var(--color-danger);
+}
+
+/* AI Panel */
+.ai-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px;
+    background: var(--color-surface-secondary);
+    border-radius: var(--radius-sm);
+}
+
+.ai-summary span {
+    font-size: 14px;
+    color: var(--color-text-secondary);
+}
+
+.ai-panel {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--color-border-light);
+    animation: slideDown 0.2s ease;
+}
+
+.ai-providers {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+}
+
+.ai-provider-btn {
+    padding: 8px 14px;
+    border: 1px solid var(--color-border);
+    border-radius: 100px;
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.ai-provider-btn:hover {
+    border-color: var(--color-accent);
+}
+
+.ai-provider-btn.active {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+    color: white;
+}
+
+.ai-config-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.ai-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.ai-field label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.ai-field input,
+.ai-field select {
+    padding: 10px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    background: var(--color-surface);
+}
+
+.ai-field input:focus,
+.ai-field select:focus {
+    outline: none;
+    border-color: var(--color-accent);
+}
+
+.field-hint {
+    font-size: 11px;
+    color: var(--color-text-tertiary);
+}
+
+.ai-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 16px;
+}
+
+#aiStatusBadge.active {
+    background: rgba(52, 199, 89, 0.1);
+    color: var(--color-success);
 }
 
 .weights-total {

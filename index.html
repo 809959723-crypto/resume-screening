@@ -96,6 +96,56 @@
                         </div>
                     </section>
 
+                    <!-- AI Settings Section -->
+                    <section class="setup-card">
+                        <div class="card-header">
+                            <div class="card-icon cyan">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                    <path d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path>
+                                </svg>
+                            </div>
+                            <div class="card-title">
+                                <h3>AI 智能解析</h3>
+                                <span class="card-badge" id="aiStatusBadge">演示模式</span>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div class="ai-summary" id="aiSummary">
+                                <span id="aiSummaryText">未配置AI，将使用模拟数据</span>
+                                <button class="link-btn" onclick="toggleAIPanel()">配置</button>
+                            </div>
+                            <div class="ai-panel" id="aiPanel" style="display: none;">
+                                <div class="ai-providers">
+                                    <button class="ai-provider-btn active" data-provider="deepseek" onclick="switchAIProvider('deepseek')">DeepSeek</button>
+                                    <button class="ai-provider-btn" data-provider="openai" onclick="switchAIProvider('openai')">OpenAI</button>
+                                    <button class="ai-provider-btn" data-provider="hunyuan" onclick="switchAIProvider('hunyuan')">腾讯混元</button>
+                                </div>
+                                <div class="ai-config-fields">
+                                    <div class="ai-field">
+                                        <label>API Key</label>
+                                        <input type="password" id="aiApiKey" placeholder="sk-..." onchange="saveAIConfig()">
+                                    </div>
+                                    <div class="ai-field" id="aiModelField">
+                                        <label>模型</label>
+                                        <select id="aiModel" onchange="saveAIConfig()">
+                                            <option value="deepseek-chat">DeepSeek Chat</option>
+                                            <option value="deepseek-coder">DeepSeek Coder</option>
+                                        </select>
+                                    </div>
+                                    <div class="ai-field" id="aiSecretKeyField" style="display:none;">
+                                        <label>Secret Key</label>
+                                        <input type="password" id="aiSecretKey" placeholder="腾讯云 SecretKey" onchange="saveAIConfig()">
+                                        <small class="field-hint">混元需要同时提供 SecretId 和 SecretKey</small>
+                                    </div>
+                                </div>
+                                <div class="ai-actions">
+                                    <button class="btn-primary" onclick="testAIConnection()">测试连接</button>
+                                    <button class="link-btn" onclick="showAIHelp()">帮助</button>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
                     <!-- Weights Section -->
                     <section class="setup-card">
                         <div class="card-header">
