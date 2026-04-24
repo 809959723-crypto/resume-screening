@@ -386,11 +386,16 @@ async function handleResumeFiles(e) {
             // Try AI parsing if enabled
             let parsed;
             if (aiConfig.enabled && aiConfig.provider !== 'hunyuan') {
-                parsed = await parseResumeWithAI(content);
+                parsed = await parseResumeWithAI(content, file.name);
             }
             if (!parsed) {
-                parsed = parseResume(content);
+                parsed = parseResume(content, file.name);
             } else {
+                // Use filename-extracted name if AI didn't get one
+                const fileNameName = extractNameFromFileName(file.name);
+                if (fileNameName && (!parsed.name || parsed.name === '未知' || parsed.name === 'null')) {
+                    parsed.name = fileNameName;
+                }
                 // Add missingFields tracking for AI-parsed results
                 if (!parsed.missingFields) {
                     parsed.missingFields = {};
@@ -468,15 +473,17 @@ function checkCanAnalyze() {
 
 // ===== AI Resume Parsing =====
 
-async function parseResumeWithAI(content) {
+async function parseResumeWithAI(content, fileName) {
     if (!aiConfig.enabled || !aiConfig.apiKey) return null;
     
     const endpoint = aiConfig.provider === 'deepseek' 
         ? 'https://api.deepseek.com/v1/chat/completions'
         : 'https://api.openai.com/v1/chat/completions';
     
+    const fileNameHint = fileName ? `\n文件名：${fileName}（文件名中可能包含候选人姓名，请优先参考）` : '';
+    
     const prompt = `请从以下简历中提取关键信息，以JSON格式返回：
-
+${fileNameHint}
 简历内容：
 ${content.substring(0, 2000)}
 
@@ -528,7 +535,8 @@ ${content.substring(0, 2000)}
 
 // ===== Resume Parsing (Fallback) =====
 
-function parseResume(content) {
+function parseResume(content, fileName) {
+    const name = extractName(content, fileName);
     const age = extractAge(content);
     const gender = extractGender(content);
     const education = extractEducation(content);
@@ -563,13 +571,62 @@ function parseResume(content) {
     }
 
     return {
-        name: extractName(content),
+        name,
         age, gender, education, school, experience, skills, yearsOfWork, jobHistory,
         missingFields
     };
 }
 
-function extractName(content) {
+// Extract Chinese name from file name
+// Common patterns: 张三_简历.pdf, 李四-前端开发.docx, 王五简历.pdf, 赵6_5年经验.pdf
+function extractNameFromFileName(fileName) {
+    if (!fileName) return null;
+    
+    // Remove file extension
+    const baseName = fileName.replace(/\.[^.]+$/, '');
+    
+    // Common name-in-filename patterns (order matters: most specific first)
+    const patterns = [
+        // Pattern: "姓名_" or "姓名-" at the beginning
+        /^([\u4e00-\u9fa5]{2,4})[\s_-]/,
+        // Pattern: "姓名简历" or "姓名_简历"
+        /^([\u4e00-\u9fa5]{2,4})简历/,
+        // Pattern: "_姓名" or "-姓名" or "姓名." at the end
+        /[\s_-]([\u4e00-\u9fa5]{2,4})(?:$|\.)/,
+        // Pattern: pure Chinese name as the whole filename (e.g. "张三.pdf")
+        /^([\u4e00-\u9fa5]{2,4})$/,
+        // Pattern: name followed by numbers like 张三2024
+        /^([\u4e00-\u9fa5]{2,4})\d/,
+        // Pattern: name enclosed in brackets like (张三) or 【张三】
+        /[（(【]([\u4e00-\u9fa5]{2,4})[）)】]/,
+        // Pattern: "姓名的简历" etc
+        /^([\u4e00-\u9fa5]{2,4})的/
+    ];
+    
+    for (const p of patterns) {
+        const m = baseName.match(p);
+        if (m) {
+            const candidate = m[1];
+            // Filter out common non-name words
+            const excludeWords = ['简历', '求职', '应聘', '个人', '前端', '后端', '开发', '设计',
+                '运营', '产品', '测试', '管理', '项目', '工程师', '经理', '总监', '主管',
+                '实习', '全职', '兼职', '社会', '校园', '招聘', '工作', '经验', '最新',
+                '更新', '版本', '备份', '副本', '最终', '修改'];
+            if (!excludeWords.includes(candidate) && candidate.length >= 2 && candidate.length <= 4) {
+                return candidate;
+            }
+        }
+    }
+    
+    return null;
+}
+
+function extractName(content, fileName) {
+    // Priority 1: Extract name from file name
+    const fileNameName = extractNameFromFileName(fileName);
+    if (fileNameName) return fileNameName;
+    
+    // Priority 2: Extract from resume content
     const patterns = [
         /^([\u4e00-\u9fa5]{2,4})/m,
         /姓名[:：]\s*([\u4e00-\u9fa5]{2,4})/,
